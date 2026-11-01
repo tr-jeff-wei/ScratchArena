@@ -59,7 +59,7 @@ SA.mountNavbar = function (activePage) {
   if (!root) return;
   const links = [
     { href: "index.html", label: "Dashboard", key: "dashboard" },
-    { href: "arena.html?level=1", label: "Arena", key: "arena" },
+    { href: "arena.html", label: "Arena", key: "arena" },
     { href: "rankings.html", label: "Rankings", key: "rankings" },
     { href: "projects.html", label: "Projects", key: "projects" },
     { href: "sessions.html", label: "Live Sessions", key: "sessions" },
@@ -122,30 +122,30 @@ SA.leaderboardRowHTML = function (entry) {
   `;
 };
 
-/** Renders one row of the project (arena) leaderboard — ranks an arena, not a player. */
-SA.projectRowHTML = function (level, rank, category) {
+/** Renders one row in the Scratch project leaderboard. */
+SA.projectRowHTML = function (project, rank, category) {
   const rankCls = SA_RANK_CLASS[rank] || "";
+  const info = project.info && typeof project.info === "object" ? project.info : {};
+  const name = info.title || `Scratch project ${project.scratch_id}`;
+  const author = project.author || "Unknown creator";
+  const description = info.description || "Scratch project";
   return `
-    <a href="arena.html?level=${level.id}" class="leaderboard-row project-row${rankCls ? " rank-glow" : ""}">
+    <a href="arena.html?project=${encodeURIComponent(project.scratch_id)}" class="leaderboard-row project-row${rankCls ? " rank-glow" : ""}">
       <div class="rank-badge ${rankCls}">${rank}</div>
       <div class="leaderboard-player">
         <div class="player-row">
-          <span class="player-name">${SA.escapeHTML(level.name)}</span>
-          ${SA.difficultyBadgeHTML(level.difficulty)}
+          <span class="player-name">${SA.escapeHTML(name)}</span>
         </div>
-        <span class="player-date">${SA.escapeHTML(level.category)}</span>
+        <span class="player-date">${SA.escapeHTML(author)} · ${SA.escapeHTML(description)}</span>
       </div>
-      <div class="player-score">${category.formatValue(level)}</div>
+      <div class="player-score">${SA.escapeHTML(category.formatValue(project))}</div>
     </a>
   `;
 };
 
-/**
- * Mounts the "Projects" leaderboard for one category into `container`: the
- * six arenas ranked against each other by `category.getValue`.
- */
-SA.mountProjectLeaderboard = function (container, category) {
-  const ranked = [...SA_LEVELS].sort((a, b) => category.getValue(b) - category.getValue(a));
+/** Mounts one category of the Supabase-backed Scratch project leaderboard. */
+SA.mountProjectLeaderboard = function (container, category, projects) {
+  const ranked = [...projects].sort((a, b) => category.getValue(b) - category.getValue(a));
   container.innerHTML = `
     <div class="leaderboard glow-border clip-panel">
       <div class="leaderboard-header">
@@ -155,7 +155,9 @@ SA.mountProjectLeaderboard = function (container, category) {
         </div>
       </div>
       <div class="leaderboard-rows">
-        ${ranked.map((level, i) => SA.projectRowHTML(level, i + 1, category)).join("")}
+        ${ranked.length
+          ? ranked.map((project, i) => SA.projectRowHTML(project, i + 1, category)).join("")
+          : '<div class="session-empty">No Scratch projects are available.</div>'}
       </div>
     </div>
   `;

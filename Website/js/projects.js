@@ -10,6 +10,9 @@
   const boardRoot = document.getElementById("projects-board-root");
 
   let activeId = SA_PROJECT_CATEGORIES[0].id;
+  let projects = [];
+  let loading = true;
+  let loadError = "";
 
   function renderTabs() {
     tabsRoot.innerHTML = SA_PROJECT_CATEGORIES.map(
@@ -47,9 +50,32 @@
     boardRoot.innerHTML = "";
     boardRoot.appendChild(wrapper);
 
-    SA.mountProjectLeaderboard(wrapper.querySelector(".leaderboard-mount"), category);
+    if (loading) {
+      wrapper.querySelector(".leaderboard-mount").innerHTML = '<div class="session-empty">Loading Scratch projects...</div>';
+    } else if (loadError) {
+      wrapper.querySelector(".leaderboard-mount").innerHTML = `<div class="warning-box clip-btn">Could not load Scratch projects: ${SA.escapeHTML(loadError)}</div>`;
+    } else {
+      SA.mountProjectLeaderboard(wrapper.querySelector(".leaderboard-mount"), category, projects);
+    }
+  }
+
+  async function loadProjects() {
+    const supabase = saGetSupabaseClient();
+    if (!supabase) {
+      loading = false;
+      loadError = "Supabase is not configured for this page.";
+      renderBoard();
+      return;
+    }
+
+    const { data, error } = await supabase.from("scratch_projects").select("*");
+    loading = false;
+    if (error) loadError = error.message;
+    else projects = data || [];
+    renderBoard();
   }
 
   renderTabs();
   renderBoard();
+  loadProjects();
 })();

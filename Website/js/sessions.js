@@ -22,6 +22,7 @@
   const TABLE = "game_sessions";
   const PAGE_SIZE = 50;
   const feedRoot = document.getElementById("sessions-feed-root");
+  let projectNames = new Map();
 
   function formatTimeTaken(seconds) {
     const n = Number(seconds);
@@ -40,13 +41,14 @@
 
   function sessionRowHTML(row, isNew) {
     const score = Number(row.score) || 0;
+    const projectName = projectNames.get(String(row.scratch_project_id)) || row.scratch_project_id;
     return `
       <div class="session-row${isNew ? " just-updated" : ""}" data-session-id="${SA.escapeHTML(row.id)}">
         <div class="session-player">
           <span class="player-name">${SA.escapeHTML(row.player_id)}</span>
           <span class="player-date">${formatTimestamp(row.created_at)}</span>
         </div>
-        <span class="block-chip session-project-chip">${SA.escapeHTML(row.scratch_project_id)}</span>
+        <span class="block-chip session-project-chip">${SA.escapeHTML(projectName)}</span>
         <span class="session-time">${formatTimeTaken(row.time_taken_seconds)}</span>
         <div class="player-score">${score.toLocaleString()}</div>
       </div>
@@ -130,18 +132,30 @@
 
     renderSkeleton();
 
-    const { data, error } = await sb
-      .from(TABLE)
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(PAGE_SIZE);
+    const [sessionsResult, projectsResult] = await Promise.all([
+      sb
+        .from(TABLE)
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(PAGE_SIZE),
+      sb.from("scratch_projects").select("scratch_id, info"),
+    ]);
 
-    if (error) {
-      renderError(error.message);
+    if (sessionsResult.error) {
+      renderError(sessionsResult.error.message);
       return;
     }
 
-    renderRows(data || []);
+    if (!projectsResult.error) {
+      projectNames = new Map(
+        (projectsResult.data || []).map((project) => {
+          const info = project.info && typeof project.info === "object" ? project.info : {};
+          return [String(project.scratch_id), info.title || `Scratch project ${project.scratch_id}`];
+        })
+      );
+    }
+
+    renderRows(sessionsResult.data || []);
     subscribeToNewSessions();
   }
 

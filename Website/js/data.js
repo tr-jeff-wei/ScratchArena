@@ -131,41 +131,30 @@ function saGetLevel(id) {
   return SA_LEVELS.find((level) => level.id === id);
 }
 
-/** Difficulty ordering used by the "Hardest Arenas" project leaderboard. */
-const SA_DIFFICULTY_RANK = { rookie: 1, skilled: 2, expert: 3, legendary: 4 };
-
 /**
- * Project (arena) leaderboard categories — each ranks the six arenas
- * against each other by a different metric, distinct from the per-arena
- * player leaderboards on the Rankings page.
+ * Project leaderboard categories use rows from public.scratch_projects.
  */
 const SA_PROJECT_CATEGORIES = [
   {
     id: "popular",
     label: "Most Popular",
-    description: "Ranked by total competitors entered.",
-    getValue: (l) => l.playerCount,
-    formatValue: (l) => `${l.playerCount.toLocaleString()} plays`,
-  },
-  {
-    id: "mastery",
-    label: "Top Mastery",
-    description: "Ranked by community high score as a % of the max possible score.",
-    getValue: (l) => l.highScore / l.maxScore,
-    formatValue: (l) => `${Math.round((l.highScore / l.maxScore) * 100)}% mastery`,
-  },
-  {
-    id: "hardest",
-    label: "Hardest Arenas",
-    description: "Ranked by difficulty tier, toughest first.",
-    getValue: (l) => SA_DIFFICULTY_RANK[l.difficulty],
-    formatValue: (l) => l.difficulty.charAt(0).toUpperCase() + l.difficulty.slice(1),
+    description: "Ranked by Scratch project views.",
+    getValue: (project) => Number(project.info?.views) || 0,
+    formatValue: (project) => `${(Number(project.info?.views) || 0).toLocaleString()} views`,
   },
   {
     id: "newest",
-    label: "Newest Arenas",
-    description: "Ranked by release date, most recent first.",
-    getValue: (l) => new Date(l.releaseDate).getTime(),
-    formatValue: (l) => new Date(l.releaseDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    label: "Newest Arena",
+    description: "Recently added Scratch projects, newest first.",
+    getValue: (project) => {
+      const timestamp = Date.parse(project.create_time);
+      return Number.isFinite(timestamp) ? timestamp : 0;
+    },
+    formatValue: (project) => {
+      const date = new Date(project.create_time);
+      return Number.isFinite(date.getTime())
+        ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+        : "Date unavailable";
+    },
   },
 ];
