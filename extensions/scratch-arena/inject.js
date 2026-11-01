@@ -1065,7 +1065,7 @@
                 if (getProjectShareStatus() !== 'pass') return false;
 
                 const targets = vm.runtime?.targets || [];
-                if (checkModifyScoreVar(targets)) return false;
+                if (checkModifyForbiddenVariable(targets)) return false;
 
                 const player = targets.find(target => {
                     const name = target.sprite?.name || (typeof target.getName === 'function' ? target.getName() : undefined);
@@ -1123,24 +1123,35 @@
                 return 'unknown';
             }
 
-            function checkModifyScoreVar(targets) {
-                let foundScore = false;
+            function checkModifyForbiddenVariable(targets) {
+                const nonPlayerVariableIds = new Set();
+                const nonPlayerVariableNames = new Set();
                 targets.forEach(target => {
-                    const name = target.sprite?.name;
-                    if (name === 'Player') {
-                        const blocks = target.blocks?._blocks || {};
-                        for (const blockId in blocks) {
-                            const block = blocks[blockId];
-                            if (block.opcode && (block.opcode === 'data_changevariableby' || block.opcode === 'data_setvariableto') && block.fields) {
-                                const varName = block.fields.VARIABLE?.value || block.fields.VAR?.value;
-                                if (varName === 'Score') {
-                                    foundScore = true;
-                                }
-                            }
-                        }
-                    }
+                    const name = target.sprite?.name || (typeof target.getName === 'function' ? target.getName() : undefined);
+                    if (name === 'Player') return;
+
+                    Object.entries(target.variables || {}).forEach(([variableId, variable]) => {
+                        nonPlayerVariableIds.add(variableId);
+                        if (variable?.id) nonPlayerVariableIds.add(variable.id);
+                        if (variable?.name) nonPlayerVariableNames.add(variable.name);
+                    });
                 });
-                return foundScore;
+
+                const player = targets.find(target => {
+                    const name = target.sprite?.name || (typeof target.getName === 'function' ? target.getName() : undefined);
+                    return name === 'Player';
+                });
+                const blocks = player?.blocks?._blocks || player?.blocks || {};
+                return Object.values(blocks).some(block => {
+                    if (block?.opcode !== 'data_changevariableby' && block?.opcode !== 'data_setvariableto') return false;
+
+                    const variableField = block.fields?.VARIABLE || block.fields?.VAR;
+                    const variableId = typeof variableField === 'object' ? variableField.id : undefined;
+                    const variableName = typeof variableField === 'object' ? variableField.value : variableField;
+                    if (variableName === 'Score') return true;
+                    if (variableId) return nonPlayerVariableIds.has(variableId);
+                    return nonPlayerVariableIds.has(variableName) || nonPlayerVariableNames.has(variableName);
+                });
             }
 
             const workflowState = {
@@ -1219,9 +1230,9 @@
                 `;
             }
 
-            function renderWorkflowFlow( shareSaveStatus, scoreStatus, nonPlayerStatus, broadcastStatus, speedStatus) {
+            function renderWorkflowFlow( shareSaveStatus, playerProgramStatus, nonPlayerStatus, broadcastStatus, speedStatus) {
                 const stage1Ready = workflowState.evaluationStarted;
-                const stage1Pass = stage1Ready && shareSaveStatus === 'pass' && scoreStatus === 'pass' && nonPlayerStatus === 'pass' && broadcastStatus === 'pass';
+                const stage1Pass = stage1Ready && shareSaveStatus === 'pass' && playerProgramStatus === 'pass' && nonPlayerStatus === 'pass' && broadcastStatus === 'pass';
                 const stage2Ready = stage1Pass && workflowState.greenFlagStarted;
                 const stage2Pass = stage2Ready && !workflowState.mouseLeftFlag && !workflowState.keyboardInputDetected && speedStatus !== 'fail';
                 const stage3Ready = stage2Pass && workflowState.successDetected;
@@ -1243,8 +1254,8 @@
                             },
                             {
                                 label: '1.3 Player 程式檢查',
-                                status: scoreStatus === 'pass' && broadcastStatus === 'pass' ? 'pass' : scoreStatus === 'fail' || broadcastStatus === 'fail' ? 'fail' : stage1Ready ? 'active' : 'locked',
-                                sub: '不可修改 Score，且不能使用既有角色廣播事件'
+                                status: playerProgramStatus === 'pass' && broadcastStatus === 'pass' ? 'pass' : playerProgramStatus === 'fail' || broadcastStatus === 'fail' ? 'fail' : stage1Ready ? 'active' : 'locked',
+                                sub: '不可修改 Score 或背景／非 Player 角色的變數，且不能使用既有角色廣播事件'
                             }
                         ]
                     },
@@ -1565,9 +1576,9 @@
 
             registerFlowEventListeners();
 
-            function getScoreStatus(targets) {
+            function getPlayerProgramStatus(targets) {
                 if (!workflowState.evaluationStarted) return 'unknown';
-                return checkModifyScoreVar(targets) ? 'fail' : 'pass';
+                return checkModifyForbiddenVariable(targets) ? 'fail' : 'pass';
             }
 
             function getNonPlayerStatus() {
@@ -1583,7 +1594,6 @@
                     blocks: nonPlayerTargets.flatMap(target => Object.values(target.blocks?._blocks || target.blocks || {}))
                 }));
                 const playerBroadcasts = getBroadcastNames(player);
-
                 if (playerBroadcasts.length === 0) return 'pass';
                 return playerBroadcasts.some(name => nonPlayerBroadcasts.has(name)) ? 'fail' : 'pass';
             }
@@ -1649,7 +1659,7 @@
                 const playerX = isExecutionMonitoring && player ? Math.round(player.x )  : '-';
                 const playerY = isExecutionMonitoring && player ? Math.round(player.y )  : '-';
                 const { playerSpeedDisplay, speedStatus } = getSpeedStatus(player, isExecutionMonitoring);
-                const scoreStatus = getScoreStatus(targets);
+                const playerProgramStatus = getPlayerProgramStatus(targets);
                 const nonPlayerStatus = getNonPlayerStatus();
                 const broadcastStatus = getBroadcastStatus(player, nonPlayerTargets);
 
@@ -1670,7 +1680,7 @@
             
                 const workflowHtml = renderWorkflowFlow(                        
                     workflowState.projectSaved && workflowState.projectShared,
-                    scoreStatus,
+                    playerProgramStatus,
                     nonPlayerStatus,
                     broadcastStatus,
                     speedStatus
@@ -1717,7 +1727,16 @@
                         resetEvaluationWorkflow();
                         return;
                 }
-                
+                if(workflowState.evaluationStarted && playerProgramStatus==='fail'){
+                        showWarningDialog(`Player 程式不可以變更既有變數！！`);
+                        resetEvaluationWorkflow();
+                        return;
+                }
+                if(workflowState.evaluationStarted && broadcastStatus==='fail'){
+                        showWarningDialog(`Player 程式不可以使用既有角色廣播事件！！`);
+                        resetEvaluationWorkflow();
+                        return;
+                }
             }
 
             refreshOverlay();
