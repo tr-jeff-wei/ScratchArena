@@ -715,13 +715,22 @@
 
             async function getRemixSourceProjectId(projectId) {
                 const meta = await fetchJson(`https://api.scratch.mit.edu/projects/${projectId}`);
-                return meta?.remix?.root || null;
+                return meta?.remix?.parent || null;
             }
             
             async function getProjectToken(projectId) {
                 const meta = await fetchJson(`https://api.scratch.mit.edu/projects/${projectId}`);
                 return  meta?.project_token|| null;
             }
+
+            async function getRemixProjectToken(projectId) {
+                const meta = await fetchJson(`https://api.scratch.mit.edu/projects/${projectId}`);
+                // 一定是作者為 Blocks-Arena 的專案才允許通過取 project_token
+                if(meta?.author?.username == 'Blocks-Arena') {
+                    return  meta?.project_token|| null;
+                }
+                return null;
+            }            
 
             async function loadProjectJson(projectId , token = null) {
                 const endpoints = [
@@ -927,7 +936,7 @@
                     }
                     const currentProjectToken = await getProjectToken(projectId);
                     const currentJson = await loadProjectJson(projectId, currentProjectToken);
-                    const remixSourceToken = await getProjectToken(remixSourceId);
+                    const remixSourceToken = await getRemixProjectToken(remixSourceId);
                     const sourceJson = await loadProjectJson(remixSourceId, remixSourceToken);
                     const currentTargets = currentJson?.targets || [];                    
                     const sourceTargets = sourceJson?.targets || [];
@@ -1594,6 +1603,8 @@
                     blocks: nonPlayerTargets.flatMap(target => Object.values(target.blocks?._blocks || target.blocks || {}))
                 }));
                 const playerBroadcasts = getBroadcastNames(player);
+                console.log('Player Broadcasts:', playerBroadcasts);
+                console.log('Non-Player Broadcasts:', [...nonPlayerBroadcasts]);
                 if (playerBroadcasts.length === 0) return 'pass';
                 return playerBroadcasts.some(name => nonPlayerBroadcasts.has(name)) ? 'fail' : 'pass';
             }
