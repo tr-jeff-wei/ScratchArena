@@ -9,9 +9,7 @@
   "host_permissions": [
     "https://scratch.mit.edu/*"
   ],
-  "action": {
-    "default_popup": "popup.html"
-  },
+  "action": {},
   "content_scripts": [
     {
       "matches": [

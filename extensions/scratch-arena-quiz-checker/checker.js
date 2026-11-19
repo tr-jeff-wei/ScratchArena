@@ -98,7 +98,11 @@
 
   function checkProject(vm) {
     const targets = (vm.runtime?.targets || []).filter((target) => target.isOriginal !== false);
-    const sprites = targets.filter((target) => !target.isStage);
+    const sprites = targets.filter((target) => {
+      if (target.isStage) return false;
+      const name = target.sprite?.name || target.getName?.();
+      return name !== "Player";
+    });
     const stage = targets.find((target) => target.isStage);
     const groups = [];
     const stageGroup = createGroup(groups, "Stage", "stage");
@@ -147,10 +151,6 @@
         hasRequiredCostumes ? "造型為 N、W、L。" : `目前造型：${costumeNames.join("、") || "無"}；需要且只能有 N、W、L。`
       );
     }
-
-    const hasPlayer = sprites.some((sprite) => sprite.sprite?.name === "Player");
-    const playerGroup = createGroup(groups, "Player", "sprite");
-    addCheck(playerGroup, "角色存在", hasPlayer, hasPlayer ? "已建立 Player 角色。" : "找不到名為 Player 的角色。");
 
     if (!stage) {
       addCheck(stageGroup, "背景啟動流程", false, "找不到 Stage，無法檢查背景與變數初始化。");
