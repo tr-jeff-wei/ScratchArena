@@ -88,7 +88,7 @@ SA.mountFooter = function () {
   const root = document.getElementById("footer-root");
   if (!root) return;
   root.innerHTML = `
-    <footer class="footer">ScratchArena — prototype build. All player data shown is placeholder.</footer>
+    <footer class="footer">ScratchArena — challenge results are displayed from Google Sheets.</footer>
   `;
 };
 

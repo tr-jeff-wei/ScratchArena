@@ -1,37 +1,17 @@
-/* ScratchArena — Live Sessions page.
- *
- * Fetches rows from the Supabase `game_sessions` table and renders them as
- * a real-time feed, subscribing to INSERTs so new runs appear live without
- * a page reload.
- *
- * REAL INTEGRATION HOOK: the ScratchArena browser extension (see
- * extensions/scratch-arena/) is expected to INSERT into public.game_sessions
- * once it grades a run. This page just reads that same table — there's no
- * mock layer here, since once Supabase is configured the data is real.
- *
- * NOTE: the realtime subscription below requires the `game_sessions` table
- * to be added to Supabase's `supabase_realtime` publication (Database →
- * Replication in the dashboard). Without that, the initial fetch still
- * works fine — new rows just won't appear until the page is refreshed.
- */
+/* ScratchArena — Google Sheets-backed session feed. */
 
 (function () {
   SA.mountNavbar("sessions");
   SA.mountFooter();
 
-  const TABLE = "game_sessions";
   const PAGE_SIZE = 50;
   const feedRoot = document.getElementById("sessions-feed-root");
   let projectNames = new Map();
 
-  function formatTimeTaken(seconds) {
-    const n = Number(seconds);
-    if (!isFinite(n)) return "--";
-    return n >= 60 ? `${Math.floor(n / 60)}m ${Math.round(n % 60)}s` : `${n.toFixed(1)}s`;
-  }
-
   function formatTimestamp(iso) {
-    return new Date(iso).toLocaleString("en-US", {
+    const date = new Date(iso);
+    if (!Number.isFinite(date.getTime())) return "Date unavailable";
+    return date.toLocaleString("en-US", {
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -49,7 +29,7 @@
           <span class="player-date">${formatTimestamp(row.created_at)}</span>
         </div>
         <span class="block-chip session-project-chip">${SA.escapeHTML(projectName)}</span>
-        <span class="session-time">${formatTimeTaken(row.time_taken_seconds)}</span>
+        <span class="session-time">Project ${SA.escapeHTML(row.scratch_project_id)}</span>
         <div class="player-score">${score.toLocaleString()}</div>
       </div>
     `;
@@ -91,18 +71,6 @@
     renderShell(skeletonRow.repeat(6));
   }
 
-  function renderNotConfigured() {
-    feedRoot.innerHTML = `
-      <div class="warning-box clip-btn" style="align-items:flex-start;">
-        <span style="font-weight:900;">!</span>
-        <span>
-          Supabase isn't connected yet. Add your project URL and anon key to
-          <code>js/supabaseConfig.js</code>, then reload this page.
-        </span>
-      </div>
-    `;
-  }
-
   function renderError(message) {
     feedRoot.innerHTML = `
       <div class="warning-box clip-btn" style="align-items:flex-start;">
@@ -120,71 +88,34 @@
     renderShell(rows.map((r) => sessionRowHTML(r, false)).join(""));
   }
 
-  let sb = null;
-  let subscribed = false;
-
   async function loadSessions() {
-    sb = saGetSupabaseClient();
-    if (!sb) {
-      renderNotConfigured();
-      return;
-    }
-
     renderSkeleton();
-
-    const [sessionsResult, projectsResult] = await Promise.all([
-      sb
-        .from(TABLE)
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(PAGE_SIZE),
-      sb.from("scratch_projects").select("scratch_id, info"),
-    ]);
-
-    if (sessionsResult.error) {
-      renderError(sessionsResult.error.message);
+    try {
+      const sessions = await saGetGameSessions();
+      try {
+        const projectsResult = await fetchProjectNames();
+        if (projectsResult) projectNames = projectsResult;
+      } catch (error) {
+        console.error("Could not load Scratch project names:", error);
+      }
+      renderRows(sessions.slice(0, PAGE_SIZE));
+    } catch (error) {
+      renderError(error.message);
       return;
     }
-
-    if (!projectsResult.error) {
-      projectNames = new Map(
-        (projectsResult.data || []).map((project) => {
-          const info = project.info && typeof project.info === "object" ? project.info : {};
-          return [String(project.scratch_id), info.title || `Scratch project ${project.scratch_id}`];
-        })
-      );
-    }
-
-    renderRows(sessionsResult.data || []);
-    subscribeToNewSessions();
   }
 
-  function subscribeToNewSessions() {
-    if (subscribed || !sb) return;
-    subscribed = true;
-
-    sb.channel("game_sessions_live")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: TABLE }, (payload) => {
-        const list = document.getElementById("sessions-list");
-        if (!list) return;
-
-        const emptyEl = list.querySelector(".session-empty");
-        if (emptyEl) emptyEl.remove();
-
-        list.insertAdjacentHTML("afterbegin", sessionRowHTML(payload.new, true));
-
-        // trim to PAGE_SIZE so the feed doesn't grow unbounded during a long session
-        const rows = list.querySelectorAll(".session-row");
-        if (rows.length > PAGE_SIZE) rows[rows.length - 1].remove();
-
-        const dot = document.getElementById("sessions-status-dot");
-        if (dot) {
-          dot.classList.add("flash");
-          setTimeout(() => dot.classList.remove("flash"), 900);
-        }
-      })
-      .subscribe();
+  async function fetchProjectNames() {
+    const supabase = saGetSupabaseClient();
+    if (!supabase) return null;
+    const { data, error } = await supabase.from("scratch_projects").select("scratch_id, info");
+    if (error) throw new Error(error.message);
+    return new Map((data || []).map((project) => {
+      const info = project.info && typeof project.info === "object" ? project.info : {};
+      return [String(project.scratch_id), info.title || `Scratch project ${project.scratch_id}`];
+    }));
   }
 
   loadSessions();
+  setInterval(loadSessions, 30000);
 })();

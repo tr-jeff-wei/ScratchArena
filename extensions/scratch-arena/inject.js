@@ -2,6 +2,7 @@
     const MAX_WAIT_MS = 10000;
     const RETRY_INTERVAL_MS = 200;
     const startedAt = Date.now();
+    const GOOGLE_APPS_SCRIPT_URL = '';
     let greenFlagStartTime = null;
     let attempts = 0;
     let playerPreX = null;
@@ -707,6 +708,110 @@
                 return match ? match[1] : null;
             }
 
+            async function getScratchUserId() {
+                const response = await fetch('/session/', {
+                    credentials: 'include',
+                    headers: { Accept: 'application/json' }
+                });
+                if (!response.ok) throw new Error(`無法取得 Scratch 使用者資料（${response.status}）`);
+                const session = await response.json();
+                const userId = session?.user?.id;
+                if (!/^\d+$/.test(String(userId || ''))) {
+                    throw new Error('請先登入 Scratch，再重新執行挑戰');
+                }
+                return String(userId);
+            }
+
+            function submitResultToGoogleAppsScript(payload) {
+                if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GOOGLE_APPS_SCRIPT_URL)) {
+                    return Promise.reject(new Error('尚未設定 Google Apps Script 網址'));
+                }
+
+                const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                const frame = document.createElement('iframe');
+                const form = document.createElement('form');
+                const frameName = `scratcharena-submit-${requestId}`;
+                frame.name = frameName;
+                frame.hidden = true;
+                form.hidden = true;
+                form.method = 'POST';
+                form.action = GOOGLE_APPS_SCRIPT_URL;
+                form.target = frameName;
+
+                const addFormField = (name, value) => {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = name;
+                    input.value = value;
+                    form.appendChild(input);
+                };
+                addFormField('requestId', requestId);
+                addFormField('payload', JSON.stringify(payload));
+                document.body.append(frame, form);
+
+                return new Promise((resolve, reject) => {
+                    const cleanup = () => {
+                        window.removeEventListener('message', onMessage);
+                        clearTimeout(timeout);
+                        form.remove();
+                        frame.remove();
+                    };
+                    const onMessage = event => {
+                        const result = event.data;
+                        if (event.source !== frame.contentWindow
+                            || result?.type !== 'scratcharena-submit-result'
+                            || result.requestId !== requestId) return;
+                        cleanup();
+                        if (result.ok) resolve();
+                        else reject(new Error(result.error || 'Google Apps Script 無法儲存成績'));
+                    };
+                    const timeout = setTimeout(() => {
+                        cleanup();
+                        reject(new Error('上傳逾時，請稍後重新執行挑戰'));
+                    }, 20000);
+                    window.addEventListener('message', onMessage);
+                    try {
+                        form.submit();
+                    } catch (error) {
+                        cleanup();
+                        reject(error);
+                    }
+                });
+            }
+
+            async function uploadChallengeResult(player, runId) {
+                workflowState.uploadStatus = 'uploading';
+                workflowState.uploadError = '';
+                refreshOverlay();
+
+                try {
+                    const projectId = getProjectIdFromUrl();
+                    const rawScore = getScoreValue(vm.runtime?.targets || [], player);
+                    const score = Number(rawScore);
+                    if (!projectId) throw new Error('無法辨識 Scratch 專案 ID');
+                    if (rawScore === null || rawScore === '' || !Number.isFinite(score) || score < 0) {
+                        throw new Error('找不到有效的 score 分數');
+                    }
+                    const userId = await getScratchUserId();
+                    await submitResultToGoogleAppsScript({
+                        user_id: userId,
+                        project_id: projectId,
+                        score,
+                        submitted_at: new Date().toISOString()
+                    });
+
+                    if (runId !== evaluationRunId) return;
+                    workflowState.uploadStatus = 'pass';
+                    workflowState.uploadReported = true;
+                } catch (error) {
+                    if (runId !== evaluationRunId) return;
+                    workflowState.uploadStatus = 'fail';
+                    workflowState.uploadError = String(error?.message || error).slice(0, 120);
+                    console.error('ScratchArena: 成績上傳失敗：', error);
+                }
+                if (runId === evaluationRunId) refreshOverlay();
+            }
+
             async function fetchJson(url, options = {}) {
                 const response = await fetch(url, Object.assign({ mode: 'cors' }, options));
                 if (!response.ok) throw new Error(`${url} ${response.status}`);
@@ -1023,9 +1128,17 @@
             }
 
             function getTargetScoreValue(target) {
-                const variables = target.variables || {};
-                const scoreVariable = Object.values(variables).find(v => v.name === 'score');
+                const variables = target?.variables || {};
+                const scoreVariable = Object.values(variables).find(v => String(v.name).toLowerCase() === 'score');
                 return scoreVariable ? scoreVariable.value : null;
+            }
+
+            function getScoreValue(targets, player) {
+                const playerScore = getTargetScoreValue(player);
+                if (playerScore !== null) return playerScore;
+                const scoreOwner = targets.find(target => target.isStage && getTargetScoreValue(target) !== null)
+                    || targets.find(target => getTargetScoreValue(target) !== null);
+                return scoreOwner ? getTargetScoreValue(scoreOwner) : null;
             }
 
             function normalizeTargetState(target) {
@@ -1172,7 +1285,9 @@
                 keyboardInputDetected: false,
                 executionFinished: false,
                 successDetected: false,
-                uploadReported: false
+                uploadReported: false,
+                uploadStatus: 'idle',
+                uploadError: ''
             };
             const EVALUATION_HOVER_MS = 3000;
             let evaluationHoverStartedAt = null;
@@ -1234,6 +1349,7 @@
                         <span class="workflow-icon">${icon}</span>
                         <span>
                             ${stepText}
+                            ${subText ? `<small class="workflow-step-detail">${escapeHtml(subText)}</small>` : ''}
                         </span>
                     </li>
                 `;
@@ -1281,7 +1397,7 @@
                     },
                     {
                         label: '3. 執行結束',
-                        status: workflowState.successDetected ? (workflowState.uploadReported ? 'pass' : 'active') : stage2Pass ? 'active' : 'locked',
+                        status: workflowState.uploadReported ? 'pass' : workflowState.uploadStatus === 'fail' ? 'fail' : workflowState.successDetected ? 'active' : stage2Pass ? 'active' : 'locked',
                         children: [
                             {
                                 label: '3.1 挑戰成功',
@@ -1290,8 +1406,14 @@
                             },
                             {
                                 label: '3.2 上傳伺服器',
-                                status: workflowState.uploadReported ? 'pass' : workflowState.successDetected ? 'active' : 'locked',
-                                sub: '檢核通過後回報服務器'
+                                status: workflowState.uploadReported ? 'pass' : workflowState.uploadStatus === 'fail' ? 'fail' : workflowState.successDetected ? 'active' : 'locked',
+                                sub: workflowState.uploadStatus === 'pass'
+                                    ? '成績已成功寫入 Google Sheet'
+                                    : workflowState.uploadStatus === 'uploading'
+                                        ? '正在上傳 Scratch 使用者 ID、專案 ID、分數與時間…'
+                                        : workflowState.uploadStatus === 'fail'
+                                            ? `上傳失敗：${workflowState.uploadError}`
+                                            : '挑戰成功後自動上傳 Scratch 使用者 ID、專案 ID、分數與時間'
                             }
                         ]
                     }
@@ -1554,6 +1676,8 @@
                 workflowState.executionFinished = false;
                 workflowState.successDetected = false;
                 workflowState.uploadReported = false;
+                workflowState.uploadStatus = 'idle';
+                workflowState.uploadError = '';
                 greenFlagStartTime=null;
                 playerPreX = null;
                 playerPreY = null;
@@ -1690,7 +1814,9 @@
                 }
             
                 const workflowHtml = renderWorkflowFlow(                        
-                    workflowState.projectSaved && workflowState.projectShared,
+                    workflowState.projectSaved === 'pass' && workflowState.projectShared === 'pass'
+                        ? 'pass'
+                        : workflowState.evaluationStarted ? 'fail' : 'unknown',
                     playerProgramStatus,
                     nonPlayerStatus,
                     broadcastStatus,
@@ -1747,6 +1873,16 @@
                         showWarningDialog(`Player 程式不可以使用既有角色廣播事件！！`);
                         resetEvaluationWorkflow();
                         return;
+                }
+
+                if (workflowState.successDetected
+                    && workflowState.uploadStatus === 'idle'
+                    && isStage1Passed()
+                    && workflowState.greenFlagStarted
+                    && !workflowState.mouseLeftFlag
+                    && !workflowState.keyboardInputDetected
+                    && speedStatus !== 'fail') {
+                    uploadChallengeResult(player, evaluationRunId);
                 }
             }
 

@@ -38,41 +38,28 @@
     if (element) element.textContent = String(value);
   }
 
-  async function countCompetitors(supabase) {
-    const PAGE_SIZE = 1000;
-    const playerIds = new Set();
-    let offset = 0;
-
-    while (true) {
-      const { data, error } = await supabase
-        .from("game_sessions")
-        .select("id, player_id")
-        .order("id", { ascending: true })
-        .range(offset, offset + PAGE_SIZE - 1);
-
-      if (error) return { error };
-      for (const row of data || []) {
-        if (row.player_id) playerIds.add(row.player_id);
-      }
-      if (!data || data.length < PAGE_SIZE) return { count: playerIds.size };
-      offset += PAGE_SIZE;
-    }
-  }
-
-  async function loadDashboardStats(supabase) {
+  async function loadDashboardStats() {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
+    try {
+      const sessions = await saGetGameSessions();
+      const competitors = new Set(sessions.map((session) => session.player_id).filter(Boolean));
+      const runsToday = sessions.filter((session) => {
+        const submittedAt = Date.parse(session.created_at);
+        return Number.isFinite(submittedAt) && submittedAt >= startOfDay.getTime();
+      });
 
-    const [competitors, runsToday] = await Promise.all([
-      countCompetitors(supabase),
-      supabase
-        .from("game_sessions")
-        .select("id", { count: "exact", head: true })
-        .gte("created_at", startOfDay.toISOString()),
-    ]);
-
-    setStat("competitors", competitors.error ? "—" : competitors.count.toLocaleString());
-    setStat("runs-today", runsToday.error ? "—" : (runsToday.count || 0).toLocaleString());
+      setStat("competitors", competitors.size.toLocaleString());
+      setStat("runs-today", runsToday.length.toLocaleString());
+    } catch (error) {
+      console.error("Could not load Google Sheets dashboard stats:", error);
+      setStat("competitors", "!");
+      setStat("runs-today", "!");
+      ["competitors", "runs-today"].forEach((id) => {
+        const element = statsGrid.querySelector(`[data-stat-value="${id}"]`);
+        if (element) element.title = error.message;
+      });
+    }
   }
 
   function projectName(project, id) {
@@ -139,8 +126,6 @@
       grid.innerHTML = '<div class="warning-box clip-btn">Supabase is not configured for this page.</div>';
       return;
     }
-    loadDashboardStats(supabase);
-
     const { data, error } = await supabase.from("scratch_projects").select("*");
     if (error) {
       grid.innerHTML = `<div class="warning-box clip-btn">Could not load Scratch projects: ${SA.escapeHTML(error.message)}</div>`;
@@ -150,5 +135,6 @@
     renderProjects(data || []);
   }
 
+  loadDashboardStats();
   loadProjects();
 })();

@@ -70,25 +70,20 @@
   }
 
   async function loadProjectScores(project, container) {
-    const supabase = saGetSupabaseClient();
-    if (!supabase) {
-      container.innerHTML = '<div class="warning-box clip-btn">Supabase is not configured for this page.</div>';
+    let sessions;
+    try {
+      sessions = await saGetGameSessions();
+    } catch (error) {
+      if (container.isConnected) {
+        container.innerHTML = `<div class="warning-box clip-btn">Could not load project scores: ${SA.escapeHTML(error.message)}</div>`;
+      }
       return;
     }
-
-    const { data: sessions, error } = await supabase
-      .from("game_sessions")
-      .select("*")
-      .eq("scratch_project_id", String(project.scratch_id))
-      .order("score", { ascending: false })
-      .order("created_at", { ascending: true })
-      .limit(50);
-
     if (!container.isConnected) return;
-    if (error) {
-      container.innerHTML = `<div class="warning-box clip-btn">Could not load project scores: ${SA.escapeHTML(error.message)}</div>`;
-      return;
-    }
+    sessions = sessions
+      .filter((session) => session.scratch_project_id === String(project.scratch_id))
+      .sort((a, b) => b.score - a.score || Date.parse(a.created_at) - Date.parse(b.created_at))
+      .slice(0, 50);
     if (!sessions || !sessions.length) {
       container.innerHTML = '<div class="session-empty">No runs recorded for this project yet.</div>';
       return;
@@ -107,14 +102,12 @@
             const rank = index + 1;
             const rankClass = { 1: "rank-1", 2: "rank-2", 3: "rank-3" }[rank] || "";
             const score = Number(session.score) || 0;
-            const seconds = Number(session.time_taken_seconds);
-            const time = Number.isFinite(seconds) ? `${seconds.toFixed(1)}s` : "Time unavailable";
             return `
               <div class="leaderboard-row${rankClass ? " rank-glow" : ""}">
                 <div class="rank-badge ${rankClass}">${rank}</div>
                 <div class="leaderboard-player">
                   <div class="player-row"><span class="player-name">${SA.escapeHTML(session.player_id)}</span></div>
-                  <span class="player-date">${SA.escapeHTML(time)} · ${SA.formatDate(session.created_at)}</span>
+                  <span class="player-date">${SA.formatDate(session.created_at)}</span>
                 </div>
                 <div class="player-score">${score.toLocaleString()}</div>
               </div>
