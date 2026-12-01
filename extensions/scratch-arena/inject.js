@@ -2,7 +2,7 @@
     const MAX_WAIT_MS = 10000;
     const RETRY_INTERVAL_MS = 200;
     const startedAt = Date.now();
-    const GOOGLE_APPS_SCRIPT_URL = '';
+    const GOOGLE_APPS_SCRIPT_URL = 'https://example.invalid/REPLACE_WITH_YOUR_DEPLOYMENT_ID';
     let greenFlagStartTime = null;
     let attempts = 0;
     let playerPreX = null;

@@ -79,7 +79,7 @@
     setStat("active-arenas", projects.length.toLocaleString());
 
     if (!projects.length) {
-      grid.innerHTML = '<p class="section-desc">No projects are visible. Check that public.scratch_projects has rows and allows SELECT access for the anon role.</p>';
+      grid.innerHTML = '<p class="section-desc">No projects are listed in the scratch_projects sheet.</p>';
       return;
     }
 
@@ -121,18 +121,11 @@
 
   async function loadProjects() {
     grid.innerHTML = '<p class="section-desc">Loading Scratch projects...</p>';
-    const supabase = saGetSupabaseClient();
-    if (!supabase) {
-      grid.innerHTML = '<div class="warning-box clip-btn">Supabase is not configured for this page.</div>';
-      return;
-    }
-    const { data, error } = await supabase.from("scratch_projects").select("*");
-    if (error) {
+    try {
+      renderProjects(await saGetScratchProjects());
+    } catch (error) {
       grid.innerHTML = `<div class="warning-box clip-btn">Could not load Scratch projects: ${SA.escapeHTML(error.message)}</div>`;
-      return;
     }
-
-    renderProjects(data || []);
   }
 
   loadDashboardStats();

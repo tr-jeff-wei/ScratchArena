@@ -60,18 +60,13 @@
   }
 
   async function loadProjects() {
-    const supabase = saGetSupabaseClient();
-    if (!supabase) {
+    try {
+      projects = await saGetScratchProjects();
       loading = false;
-      loadError = "Supabase is not configured for this page.";
-      renderBoard();
-      return;
+    } catch (error) {
+      loading = false;
+      loadError = error.message;
     }
-
-    const { data, error } = await supabase.from("scratch_projects").select("*");
-    loading = false;
-    if (error) loadError = error.message;
-    else projects = data || [];
     renderBoard();
   }
 

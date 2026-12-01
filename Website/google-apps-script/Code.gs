@@ -1,11 +1,20 @@
 const SPREADSHEET_ID = "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID";
 const SHEET_NAME = "game_sessions";
 const HEADERS = ["user_id", "project_id", "score", "submitted_at"];
+const PROJECTS_SHEET_NAME = "scratch_projects";
+const PROJECT_HEADERS = ["scratch_id", "title", "description", "author", "create_time", "views", "loves"];
 
 function doGet(e) {
   try {
-    const sessions = readSessions_();
-    const response = { sessions: sessions };
+    const action = e && e.parameter ? e.parameter.action || "sessions" : "sessions";
+    let response;
+    if (action === "sessions") {
+      response = { sessions: readSessions_() };
+    } else if (action === "projects") {
+      response = { projects: readProjects_() };
+    } else {
+      throw new Error("Unsupported read action.");
+    }
     const callback = e && e.parameter ? e.parameter.callback : "";
 
     if (callback) {
@@ -102,6 +111,29 @@ function readSessions_() {
     .reverse();
 }
 
+function readProjects_() {
+  const sheet = getScratchProjectsSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  return sheet.getRange(2, 1, lastRow - 1, PROJECT_HEADERS.length).getValues()
+    .filter(function (row) { return row[0] !== ""; })
+    .map(function (row) {
+      const createTime = row[4] instanceof Date ? row[4] : new Date(row[4]);
+      return {
+        scratch_id: String(row[0]),
+        info: {
+          title: String(row[1] || ""),
+          description: String(row[2] || ""),
+          views: Number(row[5]) || 0,
+          loves: Number(row[6]) || 0
+        },
+        author: String(row[3] || ""),
+        create_time: row[4] && Number.isFinite(createTime.getTime()) ? createTime.toISOString() : ""
+      };
+    });
+}
+
 function getSessionsSheet_() {
   if (SPREADSHEET_ID === "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID") {
     throw new Error("Set SPREADSHEET_ID in the Apps Script project.");
@@ -120,6 +152,33 @@ function getSessionsSheet_() {
       const actualHeaders = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];
       if (HEADERS.some(function (header, index) { return actualHeaders[index] !== header; })) {
         throw new Error("The game_sessions sheet must start with: " + HEADERS.join(", "));
+      }
+    }
+
+    return sheet;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getScratchProjectsSheet_() {
+  if (SPREADSHEET_ID === "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID") {
+    throw new Error("Set SPREADSHEET_ID in the Apps Script project.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = spreadsheet.getSheetByName(PROJECTS_SHEET_NAME);
+    if (!sheet) sheet = spreadsheet.insertSheet(PROJECTS_SHEET_NAME);
+
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(PROJECT_HEADERS);
+    } else {
+      const actualHeaders = sheet.getRange(1, 1, 1, PROJECT_HEADERS.length).getValues()[0];
+      if (PROJECT_HEADERS.some(function (header, index) { return actualHeaders[index] !== header; })) {
+        throw new Error("The scratch_projects sheet must start with: " + PROJECT_HEADERS.join(", "));
       }
     }
     return sheet;

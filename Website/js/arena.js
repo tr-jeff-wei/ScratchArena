@@ -19,20 +19,17 @@
       return;
     }
 
-    const supabase = saGetSupabaseClient();
-    if (!supabase) {
-      renderProjectError("Supabase is not configured for this page.");
+    let project;
+    try {
+      const projects = await saGetScratchProjects();
+      project = projects.find((item) => String(item.scratch_id) === projectId);
+    } catch (error) {
+      renderProjectError(error.message);
       return;
     }
 
-    const { data: project, error } = await supabase
-      .from("scratch_projects")
-      .select("*")
-      .eq("scratch_id", projectId)
-      .maybeSingle();
-
-    if (error || !project) {
-      renderProjectError(error ? error.message : "This project could not be found.");
+    if (!project) {
+      renderProjectError("This project could not be found.");
       return;
     }
 

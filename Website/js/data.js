@@ -132,7 +132,7 @@ function saGetLevel(id) {
 }
 
 /**
- * Project leaderboard categories use rows from public.scratch_projects.
+ * Project leaderboard categories use rows from the scratch_projects sheet.
  */
 const SA_PROJECT_CATEGORIES = [
   {

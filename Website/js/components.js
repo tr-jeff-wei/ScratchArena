@@ -143,7 +143,7 @@ SA.projectRowHTML = function (project, rank, category) {
   `;
 };
 
-/** Mounts one category of the Supabase-backed Scratch project leaderboard. */
+/** Mounts one category of the Google Sheets-backed Scratch project leaderboard. */
 SA.mountProjectLeaderboard = function (container, category, projects) {
   const ranked = [...projects].sort((a, b) => category.getValue(b) - category.getValue(a));
   container.innerHTML = `

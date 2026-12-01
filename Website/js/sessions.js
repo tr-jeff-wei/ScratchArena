@@ -106,11 +106,8 @@
   }
 
   async function fetchProjectNames() {
-    const supabase = saGetSupabaseClient();
-    if (!supabase) return null;
-    const { data, error } = await supabase.from("scratch_projects").select("scratch_id, info");
-    if (error) throw new Error(error.message);
-    return new Map((data || []).map((project) => {
+    const projects = await saGetScratchProjects();
+    return new Map(projects.map((project) => {
       const info = project.info && typeof project.info === "object" ? project.info : {};
       return [String(project.scratch_id), info.title || `Scratch project ${project.scratch_id}`];
     }));

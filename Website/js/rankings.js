@@ -119,25 +119,18 @@
   }
 
   async function loadProjects() {
-    const supabase = saGetSupabaseClient();
-    if (!supabase) {
-      loading = false;
-      loadError = "Supabase is not configured for this page.";
-      renderBoard();
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from("scratch_projects")
-      .select("*")
-      .order("create_time", { ascending: false });
-
-    loading = false;
-    if (error) {
-      loadError = error.message;
-    } else {
-      projects = data || [];
+    try {
+      projects = await saGetScratchProjects();
+      projects.sort((a, b) => {
+        const aTime = Date.parse(a.create_time);
+        const bTime = Date.parse(b.create_time);
+        return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+      });
       activeId = projects.length ? String(projects[0].scratch_id) : null;
+      loading = false;
+    } catch (error) {
+      loading = false;
+      loadError = error.message;
     }
 
     renderTabs();
